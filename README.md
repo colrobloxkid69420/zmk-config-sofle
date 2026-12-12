@@ -1,23 +1,36 @@
-# Sofle Touch firmware + Sofle Studio
+# Sofle Olive firmware + Sofle Studio (no trackpad)
 
-ZMK firmware for a wireless split Sofle RGB with an Azoteq TPS65 trackpad on the right half, plus a browser app (Sofle Studio) to edit the keymap, per-key lighting and trackpad settings.
+> [!NOTE]
+> All changes in this fork were made by Claude, an AI model by Anthropic, at the request of the fork's owner. They take out the trackpad and give the right half its own OLED and encoder. The firmware compiles for both halves, but it has not been flashed or tested on a keyboard yet. Everything else here is AdielMag's work.
+
+This is a fork of [AdielMag/zmk-config-sofle](https://github.com/AdielMag/zmk-config-sofle) for the [Sofle Olive](https://github.com/colrobloxkid69420/sofle-keyboard-build) build: the same wireless split Sofle RGB, per-key lighting and Sofle Studio web app, but **without the TPS65 trackpad**. Both halves are stock Sofle halves with an OLED and an encoder.
+
+What changed from upstream:
+
+- `build.yaml`: the right half builds as `sofle_right nice_oled` (OLED and encoder on) instead of `sofle_right sofle_trackpad`.
+- `config/west.yml`: the `zmk_driver_azoteq` trackpad driver is gone.
+- `config/sofle.conf`: the trackpad-only settings are gone (pointing, larger Bluetooth buffers, split latency 0, +8 dBm radio). Those cost battery and were there for trackpad motion.
+- `config/sofle_left.overlay` and `boards/shields/sofle_trackpad/` are removed. `config/sofle_right.conf` turns off raw HID on the right half, since only the left half talks to the computer.
+- `web/index.html`: the Trackpad tab is hidden. Lighting and Keymap work as before.
+
+The trackpad tuning code (`src/tptune.c`) is still in the repo but is not built, because nothing in the config uses it.
+
+The rest of this README is upstream's, with the trackpad parts updated.
 
 ## Hardware
 
 Case, wiring and build notes for the keyboard itself: https://github.com/AdielMag/sofle-keyboard-build
 
-This repo is only the firmware and the web app. The target is a Sofle RGB PCB (wireless variant) with a nice!nano-compatible nRF52840 controller on each half (built as `nice_nano_v2`), SK6812 LEDs, an OLED on the left half and an Azoteq TPS65 trackpad on the right half.
+This repo is only the firmware and the web app. The target is a Sofle RGB PCB (wireless variant) with a nice!nano-compatible nRF52840 controller on each half (built as `nice_nano_v2`), SK6812 LEDs, and an OLED and an EC11 encoder on each half.
 
 ## Features
 
 What the code in this repo does:
 
-- **Split Bluetooth LE.** The left half is the central and talks to the host; the right half is the peripheral. TX power is set to +8 dBm and the BLE TX buffers are raised to 16 (`config/sofle.conf`) because trackpad motion crosses the split link.
+- **Split Bluetooth LE.** The left half is the central and talks to the host; the right half is the peripheral. Radio and buffer settings are ZMK's defaults.
 - **Controller board.** `nice_nano_v2` for both halves (nRF52840, UF2 bootloader). Clones such as the SuperMini nRF52840 work the same way.
-- **Trackpad.** Azoteq TPS65 (IQS550, I2C address 0x74) on the right half, driven by a fork of the `zmk_driver_azoteq` module. It is wired to the right half's OLED header (I2C) plus the empty right-encoder footprint (RDY and NRST), so the right half builds with the OLED and encoder disabled (`boards/shields/sofle_trackpad/`). Motion is forwarded to the left half with `zmk,input-split` and sent to the host from there. One-finger move, tap = left click, two-finger tap = right click, press-and-hold = drag, two-finger scroll.
-- **Live trackpad tuning.** `src/tptune.c` is an input processor on the left half. Cursor speed, scroll speed, tremble gate, axis direction and momentum (inertia) scrolling are changed live from the web app and saved to flash.
-- **OLED (left half).** `zmk-nice-oled` status screen: layer name, USB/Bluetooth output, battery of both halves (the right half shows CHG while charging), Caps Lock icon and, with the host program running, the Windows keyboard language (EN/HE). An idle picture is shown after inactivity.
-- **Encoder.** Left encoder: rotate = volume down/up, push = mute. The right encoder is disabled in the trackpad build.
+- **OLED.** Left half: `zmk-nice-oled` status screen: layer name, USB/Bluetooth output, battery of both halves (the right half shows CHG while charging), Caps Lock icon and, with the host program running, the Windows keyboard language (EN/HE). An idle picture is shown after inactivity. Right half: the module's peripheral screen (its own battery and a small animation).
+- **Encoders.** Left: rotate = volume down/up, push = mute. Right: rotate = Page Up/Page Down.
 - **Per-key RGB (`rgbpk`).** Custom module in this repo (`src/`, `include/rgbpk/`, `Kconfig`) that replaces ZMK's underglow. It drives 29 LEDs per half (WS2812/SK6812 over SPI on P0.06) with:
   - 8 effects (solid, breathe, spectrum, swirl, wave, radial, gradient, starlight) and 5 keypress effects (off, fade, ripple, held, color);
   - a per-layer, per-key colour table (4 layers x 60 key positions) where "transparent" falls through to the layer below;
@@ -33,10 +46,9 @@ What the code in this repo does:
 
 ## Sofle Studio (web app)
 
-Static web app in `web/`, no build step, no dependencies. Three tabs:
+Static web app in `web/`, no build step, no dependencies. Two tabs (the Trackpad tab is hidden in this fork):
 
 - **Lighting:** global effect, colour, speed and brightness, keypress effects, per-layer per-key colours, per-half colour calibration, LED walk test. Talks to the keyboard through raw HID (WebHID). Settings are saved on the keyboard.
-- **Trackpad:** cursor/scroll speed, tremble gate, direction, momentum scrolling. Also raw HID.
 - **Keymap:** edits the keymap through the ZMK Studio RPC over Web Serial (the keyboard's USB serial port); add, remove, reorder and rename layers. Edits are live until you press Save. See [docs/STUDIO.md](docs/STUDIO.md).
 
 Needs a Chromium-based browser (Chrome, Edge) for WebHID and Web Serial, and the keyboard connected by USB. Only one program can own the serial port at a time, so close other ZMK Studio tabs.
@@ -44,7 +56,7 @@ Needs a Chromium-based browser (Chrome, Edge) for WebHID and Web Serial, and the
 Run it:
 
 - Windows: double-click `web/Launch-Sofle.bat`. It serves `web/` on `127.0.0.1:8765` with Python's `http.server` and opens Chrome or Edge in app mode. Python must be on PATH.
-- Any OS: `cd web && python -m http.server 8765`, then open http://127.0.0.1:8765/ in Chrome or Edge.
+- Any OS (Linux and NixOS included): `cd web && python3 -m http.server 8765`, then open http://127.0.0.1:8765/ in Chrome, Chromium or Edge. Firefox has no WebHID or Web Serial. On Linux, WebHID also needs read and write access to the keyboard's hidraw device (a udev rule).
 - Demo mode without a keyboard: http://127.0.0.1:8765/?demo (keymap demo: `?demo&view=keymap`).
 - Tests: `node web/test.mjs`
 
@@ -64,12 +76,12 @@ The firmware is built by GitHub Actions; no local toolchain is needed.
 | Board | Shield | Notes |
 |---|---|---|
 | `nice_nano_v2` | `sofle_left nice_oled` | Left half, central, Studio enabled |
-| `nice_nano_v2` | `sofle_right sofle_trackpad` | Right half with TPS65 trackpad, display off (`sofle_right_trackpad`) |
+| `nice_nano_v2` | `sofle_right nice_oled` | Right half, peripheral, OLED and encoder on |
 | `nice_nano_v2` | `settings_reset` | Clears stored bonds and settings |
 | `nice_nano_v2` | `sofle_left nice_oled` | Left half with USB logging (`sofle_left_debug`) |
-| `nice_nano_v2` | `sofle_right sofle_trackpad` | Right half with USB logging (`sofle_right_debug`) |
+| `nice_nano_v2` | `sofle_right nice_oled` | Right half with USB logging (`sofle_right_debug`) |
 
-External sources are pinned in `config/west.yml`: ZMK v0.3, `zmk-nice-oled` (fork), `zmk_driver_azoteq` (fork, pinned commit). If you have no trackpad, you will need to change the right-half entries in `build.yaml` and drop the trackpad-specific settings.
+External sources are in `config/west.yml`: ZMK v0.3 and `zmk-nice-oled` (AdielMag's fork).
 
 ## Flashing
 
@@ -90,7 +102,7 @@ Layers are defined in `config/sofle.keymap` (6 columns per half, 5 thumb keys pe
 | 2 | raise | hold right Raise thumb | Arrows, PgUp/PgDn, modifiers on the home row (Alt Ctrl Shift), Caps Lock, Insert, PrtSc, Menu, Del, Backspace, undo/cut/copy/paste |
 | 3 | adjust | hold Lower, then press the Raise thumb (or Raise, then Lower) | Bluetooth clear and select profile 1-5, `&bootloader` x2, RGB hue/saturation/effect/brightness/toggle, `&studio_unlock` |
 
-The `sensor-bindings` map the left encoder to volume and the right encoder to PgUp/PgDn, but the right encoder is disabled in the trackpad build.
+The `sensor-bindings` map the left encoder to volume and the right encoder to PgUp/PgDn.
 
 ## Repo layout
 
@@ -98,9 +110,8 @@ The `sensor-bindings` map the left encoder to volume and the right encoder to Pg
 |---|---|
 | `build.yaml` | GitHub Actions build matrix |
 | `.github/workflows/build.yml` | Build workflow (ZMK v0.3 reusable workflow) |
-| `config/` | `sofle.keymap`, `sofle.conf` (both halves), `sofle_left.conf`, `sofle_left.overlay` (central side of the trackpad), `west.yml` |
-| `boards/shields/sofle_trackpad/` | Add-on shield for the TPS65 on the right half |
-| `src/`, `include/` | rgbpk engine and effects, raw HID handler, split sync, trackpad tuning, battery fix |
+| `config/` | `sofle.keymap`, `sofle.conf` (both halves), `sofle_left.conf` (Studio), `sofle_right.conf` (no raw HID on the right), `west.yml` |
+| `src/`, `include/` | rgbpk engine and effects, raw HID handler, split sync, trackpad tuning (not built here), battery fix |
 | `dts/` | `&rgbpk` behavior and the tptune input processor (devicetree bindings) |
 | `Kconfig`, `CMakeLists.txt`, `zephyr/module.yml` | Makes this repo a Zephyr module |
 | `web/` | Sofle Studio web app (`web/studio/` is the ZMK Studio RPC client) |
